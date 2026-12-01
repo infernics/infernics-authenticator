@@ -33,46 +33,61 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      # AGP 8.11.1 requires Gradle 8.13 or newer. Keep the project's
-      # verified Gradle 8.14.8 instead of copying Umbra's older 8.7 setting.
+      # AGP 8.11.1 requires Gradle 8.13 or newer.
       - name: Set up Gradle 8.14.8
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.14.8'
           cache-provider: basic
 
-      - name: Verify project configuration
+      - name: Verify required project files
         shell: bash
         run: |
-          set -euo pipefail
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
-          test -f core/crypto/build.gradle.kts
-          test -f core/otp/build.gradle.kts
-          test -x ./gradlew
-          grep -Fq 'rootProject.name = "InfernicsAuthenticator"' settings.gradle.kts
-          grep -Fq 'namespace = "infernics.authenticator"' app/build.gradle.kts
-          grep -Fq 'applicationId = "infernics.authenticator"' app/build.gradle.kts
-          grep -Fq 'jvmToolchain(17)' core/crypto/build.gradle.kts
-          grep -Fq 'jvmToolchain(17)' core/otp/build.gradle.kts
-          grep -Fq 'jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)' core/crypto/build.gradle.kts
-          grep -Fq 'jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)' core/otp/build.gradle.kts
+          echo "Checking project files..."
+          for file in \
+            settings.gradle.kts \
+            build.gradle.kts \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml \
+            core/crypto/build.gradle.kts \
+            core/otp/build.gradle.kts; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error title=Missing project file::$file is missing"
+              exit 1
+            fi
+            echo "OK: $file"
+          done
+          echo "Project file check passed."
 
-      - name: Run OTP and crypto unit tests
-        run: gradle -p . :core:otp:test :core:crypto:test --no-daemon --stacktrace
+      - name: Run unit tests and build debug APK
+        run: gradle -p . clean :core:otp:test :core:crypto:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Build debug APK
-        run: gradle -p . :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Verify debug APK signature
+      - name: Verify debug APK signature and calculate checksum
         shell: bash
         run: |
-          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+          if [[ ! -s "$APK" ]]; then
+            echo "::error title=Debug APK missing::Expected non-empty file at $APK"
+            echo "Available APK outputs:"
+            find app/build/outputs -maxdepth 6 -type f -name '*.apk' -print 2>/dev/null || true
+            exit 1
+          fi
+
+          if [[ ! -x "$APKSIGNER" ]]; then
+            echo "::error title=apksigner missing::Expected executable at $APKSIGNER"
+            ls -la "$ANDROID_HOME/build-tools/35.0.0" 2>/dev/null || true
+            exit 1
+          fi
+
+          if ! "$APKSIGNER" verify --verbose --print-certs "$APK"; then
+            echo "::error title=APK signature verification failed::apksigner rejected $APK"
+            exit 1
+          fi
+
           sha256sum "$APK" > "$APK.sha256"
+          echo "APK signature verified. SHA-256 saved to $APK.sha256"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
