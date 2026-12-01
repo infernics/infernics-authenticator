@@ -1,41 +1,86 @@
-name: Android CI
+name: Build Infernics Authenticator
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   pull_request:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  verify:
+  build:
+    name: Test and build debug APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
-
-      - name: Set up JDK 22
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '22'
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4.0.2
+      - name: Set up Android SDK 35
+        uses: android-actions/setup-android@v4
         with:
-        
-          packages: platform-tools
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      # AGP 8.11.1 requires Gradle 8.13 or newer. Keep the project's
+      # verified Gradle 8.14.8 instead of copying Umbra's older 8.7 setting.
+      - name: Set up Gradle 8.14.8
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.14.8'
+          cache-provider: basic
 
-      - name: Run JVM tests
-        run: ./gradlew :core:otp:test :core:crypto:test
+      - name: Verify project configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+          test -f core/crypto/build.gradle.kts
+          test -f core/otp/build.gradle.kts
+          test -x ./gradlew
+          grep -Fq 'rootProject.name = "InfernicsAuthenticator"' settings.gradle.kts
+          grep -Fq 'namespace = "infernics.authenticator"' app/build.gradle.kts
+          grep -Fq 'applicationId = "infernics.authenticator"' app/build.gradle.kts
+          grep -Fq 'jvmToolchain(17)' core/crypto/build.gradle.kts
+          grep -Fq 'jvmToolchain(17)' core/otp/build.gradle.kts
+          grep -Fq 'jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)' core/crypto/build.gradle.kts
+          grep -Fq 'jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)' core/otp/build.gradle.kts
+
+      - name: Run OTP and crypto unit tests
+        run: gradle -p . :core:otp:test :core:crypto:test --no-daemon --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+        run: gradle -p . :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify debug APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: infernics-authenticator-debug-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          archive: true
+          if-no-files-found: error
+          retention-days: 14
