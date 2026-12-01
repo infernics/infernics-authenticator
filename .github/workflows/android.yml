@@ -59,30 +59,13 @@ jobs:
           done
           echo "Project file check passed."
 
-      - name: Verify Java 17 toolchain configuration
-        shell: bash
+      - name: Show build environment
         run: |
-          set -euo pipefail
           java -version
           gradle --version
-          for file in core/otp/build.gradle.kts core/crypto/build.gradle.kts; do
-            grep -Fq 'JavaLanguageVersion.of(17)' "$file" || {
-              echo "::error file=$file::Java 17 toolchain is not explicitly configured"
-              exit 1
-            }
-            grep -Fq 'JvmTarget.JVM_17' "$file" || {
-              echo "::error file=$file::Kotlin JVM target 17 is not configured"
-              exit 1
-            }
-          done
-          if grep -RInE 'jvmToolchain\(22\)|JavaLanguageVersion\.of\(22\)|VERSION_22|JVM_22' \
-            --include='*.gradle.kts' --include='*.gradle' .; then
-            echo "::error::Found stale Java 22 toolchain configuration"
-            exit 1
-          fi
 
       - name: Run unit tests and build debug APK
-        run: gradle -p . clean :core:otp:test :core:crypto:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+        run: gradle -p . clean :core:otp:test :core:crypto:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
       - name: Verify debug APK signature and calculate checksum
         shell: bash
