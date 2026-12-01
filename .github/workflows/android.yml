@@ -16,6 +16,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
       - name: Set up JDK 22
         uses: actions/setup-java@v4
         with:
@@ -25,8 +28,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.2
         with:
-          # setup-android installs command-line tools itself. Google no longer
-          # publishes the legacy "tools" SDK package requested by old defaults.
+        
           packages: platform-tools
 
       - name: Install Android SDK platform
