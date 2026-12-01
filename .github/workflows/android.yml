@@ -23,13 +23,14 @@ jobs:
           java-version: '22'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.2
+        with:
+          # setup-android installs command-line tools itself. Google no longer
+          # publishes the legacy "tools" SDK package requested by old defaults.
+          packages: platform-tools
 
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses >/dev/null || true
 
       - name: Run JVM tests
         run: ./gradlew :core:otp:test :core:crypto:test
